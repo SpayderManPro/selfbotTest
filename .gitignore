@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+userbot.db
+session_string.txt
+*.session
+.env
