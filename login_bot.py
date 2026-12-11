@@ -23,6 +23,7 @@ from telethon.errors import (
     PhoneCodeExpiredError,
     PhoneNumberInvalidError,
     FloodWaitError,
+    RPCError,
 )
 
 import db
@@ -130,12 +131,31 @@ def build_app(on_login_success):
                 await update.effective_message.reply_text("❌ شماره نامعتبر است. دوباره با فرمت بین‌المللی بفرستید (مثال: +989123456789).")
                 return
             except FloodWaitError as e:
-                await update.effective_message.reply_text(f"⏳ تلگرام موقتاً محدودتان کرده. لطفاً {e.seconds} ثانیه دیگر دوباره تلاش کنید (/start).")
+                await update.effective_message.reply_text(
+                    f"⏳ تلگرام موقتاً درخواست‌ها را محدود کرده است. تا پایان {e.seconds} ثانیه صبر کنید و درخواست را تکرار نکنید."
+                )
                 await _cleanup_pending_client(admin_id)
                 return
-            except Exception as e:
+            except RPCError as e:
+                logger.warning("Telegram RPC error during send_code_request: %s", e)
+                error_text = str(e).upper()
+                if "RECAPTCHA_CHECK_SIGNUP" in error_text or (getattr(e, "code", None) == 403):
+                    message = (
+                        "تلگرام درخواست ورود این شماره را با بررسی امنیتی رد کرده است (403 / CAPTCHA).\n\n"
+                        "این خطا از Railway یا قالب شماره به‌تنهایی قابل اثبات نیست و با تغییر +98 یا تکرار درخواست رفع نمی‌شود.\n"
+                        "درخواست کد را فعلاً متوقف کنید و از اپ رسمی تلگرام برای ورود استفاده کنید. "
+                        "این برنامه امکان حل یا دور زدن CAPTCHA تلگرام را ندارد."
+                    )
+                else:
+                    message = f"تلگرام درخواست ورود را نپذیرفت (کد {getattr(e, 'code', 'نامشخص')}). بعداً از اپ رسمی بررسی کنید."
+                await update.effective_message.reply_text(message)
+                await _cleanup_pending_client(admin_id)
+                return
+            except Exception:
                 logger.exception("send_code_request failed")
-                await update.effective_message.reply_text(f"❌ خطا در ارسال کد: {e}\nدوباره با /start تلاش کنید.")
+                await update.effective_message.reply_text(
+                    "❌ هنگام درخواست کد خطای غیرمنتظره رخ داد. جزئیات فنی در لاگ Railway ثبت شده؛ فعلاً درخواست را تکرار نکنید."
+                )
                 await _cleanup_pending_client(admin_id)
                 return
 
